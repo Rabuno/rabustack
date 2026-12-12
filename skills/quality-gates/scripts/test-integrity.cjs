@@ -1,7 +1,8 @@
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 
-const COMMENT = { py: /^\s*#/, go: /^\s*(\/\/|\/\*|\*)/, ts: /^\s*(\/\/|\/\*|\*)/ }
+const SLASH = /^\s*(\/\/|\/\*|\*)/
+const COMMENT = { py: /^\s*#/, go: SLASH, ts: SLASH, rs: SLASH, rsu: SLASH }
 const LANGS = {
   py: {
     tests: [/^\s*(?:async\s+)?def\s+(?<name>test\w*)\s*\(/],
@@ -32,9 +33,22 @@ const LANGS = {
   },
 }
 
+const RUST = {
+  arm: /^\s*#\[(?:[\w:]+::)?(?:test|rstest|test_case)\b/,
+  tests: [/^\s*(?:pub\s+)?(?:async\s+)?fn\s+(?<name>\w+)/],
+  skip: /#\[ignore\b/,
+  only: null,
+  assertion: /\b(?:debug_)?assert(?:_eq|_ne|_matches)?!\(/,
+  strict: /\bassert_(?:eq|ne)!\(|\bassert!\(.*==/,
+  loose: /\bassert!\((?!.*==)/,
+}
+LANGS.rs = RUST
+LANGS.rsu = { ...RUST, from: /^\s*#\[cfg\(test\)\]/m }
+
 const TEST_FILE = /(^|\/)(tests?|__tests__)\/|(^|\/)test_[^/]*\.py$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$/
 
 function langOf(file) {
+  if (/\.rs$/.test(file)) return TEST_FILE.test(file) ? 'rs' : 'rsu'
   if (!TEST_FILE.test(file)) return null
   if (/\.py$/.test(file)) return 'py'
   if (/\.go$/.test(file)) return 'go'
@@ -45,10 +59,16 @@ function langOf(file) {
 function profile(lang, text) {
   const cfg = LANGS[lang]
   const p = { names: new Map(), skips: 0, onlys: 0, assertions: 0, strict: 0, loose: 0 }
-  for (const line of text.split(/\r?\n/).filter(l => !COMMENT[lang].test(l))) {
+  const start = cfg.from ? text.search(cfg.from) : 0
+  let armed = !cfg.arm
+  for (const line of (start < 0 ? '' : text.slice(start)).split(/\r?\n/).filter(l => !COMMENT[lang].test(l))) {
+    if (cfg.arm && cfg.arm.test(line)) armed = true
     for (const re of cfg.tests) {
-      const m = re.exec(line)
-      if (m) p.names.set(m.groups.name, (p.names.get(m.groups.name) || 0) + 1)
+      const m = armed && re.exec(line)
+      if (m) {
+        p.names.set(m.groups.name, (p.names.get(m.groups.name) || 0) + 1)
+        armed = !cfg.arm
+      }
     }
     if (cfg.skip.test(line)) p.skips++
     if (cfg.only && cfg.only.test(line)) p.onlys++
@@ -74,6 +94,7 @@ function analyze(lang, beforeText, afterText) {
   const before = profile(lang, beforeText)
   if (afterText === null) {
     const names = droppedNames(before, profile(lang, ''))
+    if (lang === 'rsu' && !names.length) return []
     return [['DELETED_FILE', `${names.length} tests: ${names.join(', ')}`]]
   }
   const after = profile(lang, afterText)
