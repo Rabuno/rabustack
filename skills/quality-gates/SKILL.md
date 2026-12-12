@@ -7,11 +7,12 @@ description: Before creating an MR/PR, once per task, when the diff changes Pyth
 
 Run from the project root on the task's changed files. A diff that changes no function with a branch or calculation (docs, config, copy, styles, renames) skips this skill: the reply names the skip and why. Read your stack's file first: [`stacks/python.md`](stacks/python.md), [`stacks/go.md`](stacks/go.md), [`stacks/ts.md`](stacks/ts.md). `<skill>` is this folder; logs go under a scratch directory of your choice (for example `${TMPDIR:-/tmp}/quality-gates/`), read back only the lines each step names.
 
-Tools run via `uvx` at reviewed pins, flags as written below (no `--help` needed). Pins live in two places: `CRAPPER`/`DRYER` below and `scripts/mutate.sh` (`MUT`: mutator plus a second crapper copy); bump a crapper pin in both. If your agent runtime blocks the first fetch of a pinned tool (`mutate.sh` included), get the user's approval, and run each `uvx` call alone in its batch. C#: crapper and dryer read no `.cs`, so a C# diff runs steps 1, 5 and 6 only.
+Tools run via `uvx` at reviewed pins, flags as written below (no `--help` needed). Pins live in two places: `CRAPPER`/`DRYER` below and `scripts/mutate.sh` (`MUT`: mutator plus a second crapper copy); bump a crapper pin in both. Every `uvx` call passes `--constraints` with `scripts/constraints.txt` (one definition, `mutate.sh` uses it too): the pinned tools declare `tree-sitter-language-pack` unbounded, and 2.x breaks them with `ImportError: cannot import name 'download'`. If your agent runtime blocks the first fetch of a pinned tool (`mutate.sh` included), get the user's approval, and run each `uvx` call alone in its batch. C#: crapper and dryer read no `.cs`, so a C# diff runs steps 1, 5 and 6 only.
 
 ```bash
 CRAPPER=git+https://github.com/unclebob/crapper@6fd92c4c9bcc56efb64a2f8743d5a2993bcfd42d
 DRYER=git+https://github.com/unclebob/dryer@66ff6d2
+CONSTRAINTS=<skill>/scripts/constraints.txt
 BASE=$(git merge-base HEAD origin/<target>)   # uncommitted-only work: BASE=HEAD
 mapfile -t FILES < <(bash <skill>/scripts/changed-files.sh "$BASE")   # always expand as "${FILES[@]}"
 ```
@@ -33,7 +34,7 @@ Steps 3 to 5 are independent once coverage exists: run the CRAP, duplication and
 ## 3. CRAP
 
 ```bash
-uvx --from $CRAPPER crapper --use-existing-coverage --threshold 10 "${FILES[@]}"
+uvx --constraints "$CONSTRAINTS" --from $CRAPPER crapper --use-existing-coverage --threshold 10 "${FILES[@]}"
 printf '%s\n' "${FILES[@]}" | go run "$(cygpath -w <skill>/scripts/fn-ranges.go)" | bash <skill>/scripts/in-scope-fns.sh "$BASE"   # TS/JS: node fn-ranges.cjs; Python: uv run --no-project python -I fn-ranges.py
 ```
 
@@ -41,7 +42,7 @@ crapper scores whole files; only functions touching the diff are in scope (a fun
 
 ## 4. Duplication
 
-`uvx --from $DRYER dryer "${FILES[@]}"`. A pair is in scope when either range touches a changed line (`scripts/lines.sh "$BASE" <file>`); merge it or name it in the reply with why it stays.
+`uvx --constraints "$CONSTRAINTS" --from $DRYER dryer "${FILES[@]}"`. A pair is in scope when either range touches a changed line (`scripts/lines.sh "$BASE" <file>`); merge it or name it in the reply with why it stays.
 
 ## 5. Review tests and seams
 
