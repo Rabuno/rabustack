@@ -1,11 +1,11 @@
 ---
 name: quality-gates
-description: Before creating an MR/PR, once per task, when the diff changes Python, Go or TypeScript functions with branching or calculation logic, run CRAP and duplication checks (Uncle Bob's crapper, dryer), test review and mutation testing (mutator; Stryker for C#). Also on request for CRAP scores, duplicates, mutation testing or a verifier audit.
+description: Before creating an MR/PR, once per task, when the diff changes Python, Go, Rust or TypeScript functions with branching or calculation logic, run CRAP and duplication checks (Uncle Bob's crapper, dryer), test review and mutation testing (mutator; Stryker for C#). Also on request for CRAP scores, duplicates, mutation testing or a verifier audit.
 ---
 
 # Quality gates
 
-Run from the project root on the task's changed files. A diff that changes no function with a branch or calculation (docs, config, copy, styles, renames) skips this skill: the reply names the skip and why. Read your stack's file first: [`stacks/python.md`](stacks/python.md), [`stacks/go.md`](stacks/go.md), [`stacks/ts.md`](stacks/ts.md). `<skill>` is this folder; logs go under a scratch directory of your choice (for example `${TMPDIR:-/tmp}/quality-gates/`), read back only the lines each step names.
+Run from the project root on the task's changed files. A diff that changes no function with a branch or calculation (docs, config, copy, styles, renames) skips this skill: the reply names the skip and why. Read your stack's file first: [`stacks/python.md`](stacks/python.md), [`stacks/go.md`](stacks/go.md), [`stacks/rust.md`](stacks/rust.md), [`stacks/ts.md`](stacks/ts.md). `<skill>` is this folder; logs go under a scratch directory of your choice (for example `${TMPDIR:-/tmp}/quality-gates/`), read back only the lines each step names.
 
 Tools run via `uvx` at reviewed pins, flags as written below (no `--help` needed). Pins live in two places: `CRAPPER`/`DRYER` below and `scripts/mutate.sh` (`MUT`: mutator plus a second crapper copy); bump a crapper pin in both. Every `uvx` call passes `--constraints` with `scripts/constraints.txt` (one definition, `mutate.sh` uses it too): the pinned tools declare `tree-sitter-language-pack` unbounded, and 2.x breaks them with `ImportError: cannot import name 'download'`. If your agent runtime blocks the first fetch of a pinned tool (`mutate.sh` included), get the user's approval, and run each `uvx` call alone in its batch. C#: crapper and dryer read no `.cs`, so a C# diff runs steps 1, 5 and 6 only.
 
@@ -19,7 +19,7 @@ mapfile -t FILES < <(bash <skill>/scripts/changed-files.sh "$BASE")   # always e
 
 ## 1. Snapshot
 
-Append `.metrics/`, `target/coverage/`, `target/mutation-workers/`, `coverage/` to `.git/info/exclude` if missing. Save `git status --short` and the output of the Done `tasklist` command.
+Append `.metrics/`, `target/coverage/`, `target/mutation-workers/`, `coverage/` (Rust: the report is `target/coverage/rust/lcov.info`) to `.git/info/exclude` if missing. Save `git status --short` and the output of the Done `tasklist` command.
 
 ## 2. Coverage
 
@@ -35,7 +35,7 @@ Steps 3 to 5 are independent once coverage exists: run the CRAP, duplication and
 
 ```bash
 uvx --constraints "$CONSTRAINTS" --from $CRAPPER crapper --use-existing-coverage --threshold 10 "${FILES[@]}"
-printf '%s\n' "${FILES[@]}" | go run "$(cygpath -w <skill>/scripts/fn-ranges.go)" | bash <skill>/scripts/in-scope-fns.sh "$BASE"   # TS/JS: node fn-ranges.cjs; Python: uv run --no-project python -I fn-ranges.py
+printf '%s\n' "${FILES[@]}" | go run "$(cygpath -w <skill>/scripts/fn-ranges.go)" | bash <skill>/scripts/in-scope-fns.sh "$BASE"   # TS/JS: node fn-ranges.cjs; Python: uv run --no-project python -I fn-ranges.py; Rust: `stacks/rust.md`
 ```
 
 crapper scores whole files; only functions touching the diff are in scope (a function outside the related set may score as uncovered). Each in-scope function over 10 gets tests or a split (full coverage leaves CRAP = CC, so CC ≥ 10 needs a split; a flat `switch`/`match` that reads clearer whole may stay, named in the reply); one owned by someone else is named in the reply with its owner.
@@ -49,7 +49,7 @@ crapper scores whole files; only functions touching the diff are in scope (a fun
 - Every assertion's actual value comes from production code, never from a literal or fixture the test built.
 - A test that would still pass with every production function returning empty or zero tests nothing: rewrite it.
 - Logic sits in modules tests reach; IO stays at a thin edge that re-asks no domain question.
-- `node <skill>/scripts/test-integrity.cjs "$BASE"` prints one row per deleted, skipped, `.only`, assertion-losing or loosened test (Python, Go, TS/JS); no rows is clean. Each row is restored, or named in the reply with its kind and why the test changed.
+- `node <skill>/scripts/test-integrity.cjs "$BASE"` prints one row per deleted, skipped, `.only`, assertion-losing or loosened test (Python, Go, Rust, TS/JS); no rows is clean. Each row is restored, or named in the reply with its kind and why the test changed.
 - Type and format checks run as your stack file gives them, on committed content.
 
 ## 6. Mutation
@@ -63,6 +63,6 @@ Mandatory for every diff this skill runs on, finished before the MR; it reads st
 ## Done
 
 - `git status --short` matches the snapshot: no new path, no mutated source.
-- `tasklist | grep -iE 'mutator|pytest|python|go\.exe|\.test\.exe|node|vitest'` matches the snapshot; kill leftovers with `taskkill //F //T //PID <pid>`.
+- `tasklist | grep -iE 'mutator|pytest|python|go\.exe|\.test\.exe|node|vitest|cargo|rustc'` matches the snapshot; kill leftovers with `taskkill //F //T //PID <pid>`.
 - Reply lists each command with its result: worst in-scope CRAP, duplicate pairs, test-integrity rows with their reasons, mutation killed/survived/uncovered counts with the class of each survivor.
 - Every in-scope SURVIVED and UNCOVERED mutant ends as `MUTATION.md` requires.
